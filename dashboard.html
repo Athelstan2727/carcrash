@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — NYC Crash Viewer</title>
+  <meta name="description"
+    content="Interactive NYC motor vehicle collision map showing real-time crash data by category across all five boroughs." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;0,900;1,900&family=Barlow:wght@400;500;600&display=swap"
+    rel="stylesheet" />
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0
+    }
+
+    :root {
+      --black:   #000;
+      --dark:    #0a0a0a;
+      --nav-bg:  rgba(4, 4, 4, 0.94);
+      --card:    rgba(255, 255, 255, 0.04);
+      --border:  rgba(255, 255, 255, 0.07);
+      --muted:   rgba(255, 255, 255, 0.42);
+      --y:       #FFD600;
+      --y-dim:   rgba(255, 214, 0, 0.14);
+      --y-glo:   rgba(255, 214, 0, 0.32);
+      --font:    'Barlow', sans-serif;
+      --fontH:   'Barlow Condensed', sans-serif;
+    }
+
+    html,
+    body {
+      height: 100%;
+      overflow: hidden;
+      background: var(--black);
+      color: #fff;
+      font-family: var(--font);
+    }
+
+    /* ── Navbar ─────────────────────────────── */
+    #navbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 56px;
+      z-index: 1000;
+      background: var(--nav-bg);
+      border-bottom: 3px solid var(--y);
+      backdrop-filter: blur(20px);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 16px;
+      transition: transform .1s linear;
+    }
+
+    .nav-logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      flex-shrink: 0;
+    }
+
+    .nav-logo-icon {
+      width: 32px;
+      height: 32px;
+      background: var(--y);
+      border-radius: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--fontH);
+      font-size: .6rem;
+      font-weight: 900;
+      color: #000;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      box-shadow: 0 0 18px var(--y-glo);
+    }
+
+    .nav-logo-text {
+      font-family: var(--fontH);
+      font-size: 1.05rem;
+      font-weight: 800;
+      white-space: nowrap;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+    .nav-logo-text em { font-style: normal; color: var(--y); }
+
+    /* ── Search bar ─────────────────────────── */
+    .search-wrap {
+      flex: 1;
+      max-width: 480px;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-wrap svg {
+      position: absolute;
+      left: 12px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    #search-input {
+      width: 100%;
+      padding: 8px 12px 8px 38px;
+      background: rgba(255, 255, 255, .06);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: #fff;
+      font-family: var(--font);
+      font-size: .86rem;
+      outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+
+    #search-input:focus {
+      border-color: var(--y);
+      box-shadow: 0 0 0 3px var(--y-dim);
+    }
+
+    #search-input::placeholder {
+      color: rgba(255, 255, 255, .22);
+    }
+
+    #search-btn {
+      position: absolute;
+      right: 5px;
+      padding: 5px 12px;
+      background: var(--y);
+      border: none;
+      border-radius: 2px;
+      color: #000;
+      font-family: var(--fontH);
+      font-size: .78rem;
+      font-weight: 800;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all .2s;
+    }
+
+    #search-btn:hover {
+      box-shadow: 0 0 20px var(--y-glo);
+    }
+
+    /* ── Nav right items ─────────────────────── */
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+
+    .total-badge {
+      font-size: .75rem;
+      color: var(--muted);
+      white-space: nowrap;
+      background: rgba(255, 255, 255, .05);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 10px;
+    }
+
+    .total-badge span {
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .user-info {
+      font-size: .82rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .user-info b {
+      color: #fff;
+    }
+
+    #logout-btn {
+      padding: 6px 16px;
+      background: var(--y-dim);
+      border: 1px solid rgba(255, 214, 0, .35);
+      border-radius: 2px;
+      color: var(--y);
+      font-family: var(--fontH);
+      font-size: .82rem;
+      font-weight: 800;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all .2s;
+      white-space: nowrap;
+    }
+
+    #logout-btn:hover {
+      background: var(--y);
+      color: #000;
+    }
+
+    /* ── Map container ──────────────────────── */
+    #map-wrap {
+      position: fixed;
+      inset: 56px 0 0 0;
+      transition: transform .06s linear;
+      transform-origin: center center;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ── Cursor glow ────────────────────────── */
+    #glow {
+      position: fixed;
+      pointer-events: none;
+      z-index: 900;
+      width: 380px;
+      height: 380px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 214, 0, .07) 0%, transparent 70%);
+      transform: translate(-50%, -50%);
+      transition: opacity .3s;
+      opacity: 0;
+    }
+
+    /* ── Map stats header (top-left overlay) ─── */
+    #map-stats {
+      position: fixed;
+      top: 70px;
+      left: 14px;
+      z-index: 500;
+      font-size: .75rem;
+      color: rgba(255, 255, 255, .65);
+      pointer-events: none;
+      font-family: var(--fontH);
+      letter-spacing: .02em;
+    }
+
+    #map-stats b {
+      color: #fff;
+    }
+
+    /* ── Legend panel (right side, like screenshot) */
+    #legend {
+      position: fixed;
+      top: 70px;
+      right: 14px;
+      bottom: 14px;
+      width: 220px;
+      z-index: 500;
+      background: rgba(6, 6, 6, .88);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      backdrop-filter: blur(16px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .legend-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .legend-title {
+      font-size: .8rem;
+      font-weight: 600;
+      font-family: var(--fontH);
+      color: rgba(255, 255, 255, .8);
+    }
+
+    #legend-toggle {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 1.1rem;
+      padding: 2px 4px;
+      transition: color .2s;
+    }
+
+    #legend-toggle:hover {
+      color: #fff;
+    }
+
+    #legend-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 14px;
+    }
+
+    #legend-body::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    #legend-body::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, .12);
+      border-radius: 4px;
+    }
+
+    .leg-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, .04);
+      font-size: .75rem;
+      color: rgba(255, 255, 255, .7);
+      cursor: pointer;
+      transition: color .2s;
+    }
+
+    .leg-item:last-child {
+      border-bottom: none;
+    }
+
+    .leg-item:hover {
+      color: #fff;
+    }
+
+    .leg-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .leg-label {
+      flex: 1;
+    }
+
+    .leg-count {
+      font-weight: 600;
+      color: rgba(255, 255, 255, .45);
+      font-size: .72rem;
+      min-width: 30px;
+      text-align: right;
+    }
+
+    .leg-item.active .leg-count {
+      color: #fff;
+    }
+
+    /* Legend collapsed */
+    #legend.collapsed #legend-body {
+      display: none;
+    }
+
+    #legend.collapsed {
+      width: auto;
+    }
+
+    #legend.collapsed .legend-title {
+      display: none;
+    }
+
+    /* ── Loading overlay ────────────────────── */
+    #loading {
+      position: fixed;
+      inset: 56px 0 0 0;
+      z-index: 9999;
+      background: rgba(0, 0, 0, .82);
+      backdrop-filter: blur(4px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+    }
+
+    .loading-spin {
+      width: 44px;
+      height: 44px;
+      border: 3px solid rgba(255, 214, 0, .2);
+      border-top-color: var(--y);
+      border-radius: 50%;
+      animation: rot .8s linear infinite;
+    }
+
+    @keyframes rot {
+      to {
+        transform: rotate(360deg)
+      }
+    }
+
+    .loading-text {
+      font-family: var(--fontH);
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    /* ── Leaflet custom popup ─────────────────── */
+    .leaflet-popup-content-wrapper {
+      background: #0f0f0f !important;
+      border: 1px solid rgba(255, 255, 255, .08) !important;
+      border-radius: 10px !important;
+      color: #fff !important;
+      box-shadow: 0 10px 40px #000 !important;
+    }
+
+    .leaflet-popup-tip {
+      background: #0f0f0f !important;
+    }
+
+    .leaflet-popup-content {
+      margin: 12px 16px !important;
+      font-family: 'Inter', sans-serif !important;
+      font-size: .82rem !important;
+    }
+
+    .popup-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: .95rem;
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 8px;
+    }
+
+    .popup-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 3px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, .06);
+    }
+
+    .popup-row:last-child {
+      border-bottom: none;
+    }
+
+    .popup-key {
+      color: rgba(255, 255, 255, .45);
+    }
+
+    .popup-val {
+      color: #fff;
+      font-weight: 500;
+      text-align: right;
+      max-width: 130px;
+      word-break: break-word;
+    }
+
+    .popup-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: .72rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    /* ── Leaflet attribution tweak ──────────────── */
+    .leaflet-control-attribution {
+      background: rgba(0, 0, 0, .55) !important;
+      color: rgba(255, 255, 255, .35) !important;
+      font-size: .65rem !important;
+    }
+
+    .leaflet-control-attribution a {
+      color: rgba(255, 255, 255, .45) !important;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Navbar -->
+  <nav id="navbar">
+    <a href="index.html" class="nav-logo">
+      <div class="nav-logo-icon">NYC</div>
+      <span class="nav-logo-text">NYC <em>Crash</em> Viewer</span>
+    </a>
+
+    <div class="search-wrap">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <circle cx="11" cy="11" r="8" />
+        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+      </svg>
+      <input id="search-input" type="text" placeholder="Search borough, street or ZIP&hellip;" autocomplete="off" />
+      <button id="search-btn" type="button">Search</button>
+    </div>
+
+    <div class="nav-right">
+      <div class="total-badge">Total: <span id="total-count">—</span></div>
+      <div class="user-info">Hi, <b id="username-display">User</b></div>
+      <button id="logout-btn" type="button">Logout</button>
+    </div>
+  </nav>
+
+  <!-- Map -->
+  <div id="map-wrap">
+    <div id="map"></div>
+  </div>
+
+  <!-- Cursor glow -->
+  <div id="glow"></div>
+
+  <!-- Stats overlay -->
+  <div id="map-stats">NYC Motor Vehicle Crashes &mdash; <b id="stat-showing">Loading…</b></div>
+
+  <!-- Legend -->
+  <div id="legend">
+    <div class="legend-header">
+      <span class="legend-title">Crash Categories</span>
+      <button id="legend-toggle" title="Collapse">&#9776;</button>
+    </div>
+    <div id="legend-body"></div>
+  </div>
+
+  <!-- Loading -->
+  <div id="loading">
+    <div class="loading-spin"></div>
+    <div class="loading-text">Loading crash data&hellip;</div>
+  </div>
+
+  <script>
+    // ═══════════════════════════════════════════════════
+    //  AUTH GUARD
+    // ═══════════════════════════════════════════════════
+    const storedUser = localStorage.getItem('nyc_user');
+    if (!storedUser) { window.location.href = 'login.html'; }
+    const user = JSON.parse(storedUser || '{}');
+    document.getElementById('username-display').textContent = user.username || 'User';
+
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      localStorage.removeItem('nyc_user');
+      window.location.href = 'login.html';
+    });
+
+    // ═══════════════════════════════════════════════════
+    //  CRASH CATEGORIES + COLORS
+    // ═══════════════════════════════════════════════════
+    const CATEGORIES = [
+      { key: 'fatal', label: 'Fatal Crashes', color: '#FF3B3B' },
+      { key: 'serious', label: 'Serious Injuries (3+)', color: '#FF8C00' },
+      { key: 'pedestrian', label: 'Pedestrian Involved', color: '#E040FB' },
+      { key: 'cyclist', label: 'Cyclist Involved', color: '#00E5FF' },
+      { key: 'alcohol', label: 'Alcohol / Drug Related', color: '#FFD600' },
+      { key: 'distracted', label: 'Distracted Driving', color: '#448AFF' },
+      { key: 'commercial', label: 'Truck / Bus / Taxi', color: '#00FF7F' },
+      { key: 'other', label: 'Other / Property Only', color: '#9E9E9E' },
+    ];
+
+    const CATEGORY_MAP = {};
+    CATEGORIES.forEach(c => CATEGORY_MAP[c.key] = c);
+
+    function classifyCrash(c) {
+      const killed = +c.number_of_persons_killed || 0;
+      const injured = +c.number_of_persons_injured || 0;
+      const pedK = +c.number_of_pedestrians_killed || 0;
+      const pedI = +c.number_of_pedestrians_injured || 0;
+      const cycK = +c.number_of_cyclist_killed || 0;
+      const cycI = +c.number_of_cyclist_injured || 0;
+      const factor = (c.contributing_factor_vehicle_1 || '').toLowerCase();
+      const vtype = (c.vehicle_type_code1 || '').toLowerCase();
+
+      if (killed > 0) return 'fatal';
+      if (injured >= 3) return 'serious';
+      if (pedK > 0 || pedI > 0) return 'pedestrian';
+      if (cycK > 0 || cycI > 0) return 'cyclist';
+      if (factor.includes('alcohol') || factor.includes('drug')) return 'alcohol';
+      if (factor.includes('distr') || factor.includes('cell') ||
+        factor.includes('texting') || factor.includes('electronic')) return 'distracted';
+      if (vtype.includes('truck') || vtype.includes('bus') ||
+        vtype.includes('taxi') || vtype.includes('van') ||
+        vtype.includes('pick-up')) return 'commercial';
+      return 'other';
+    }
+
+    // ═══════════════════════════════════════════════════
+    //  LEAFLET MAP SETUP
+    // ═══════════════════════════════════════════════════
+    const map = L.map('map', {
+      center: [40.7128, -74.006],
+      zoom: 12,
+      zoomControl: true,
+      preferCanvas: true,
+      attributionControl: true,
+    });
+
+    L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+      {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+        subdomains: 'abcd',
+        maxZoom: 19,
+      }
+    ).addTo(map);
+
+    // Canvas renderer for high-performance dots
+    const renderer = L.canvas({ padding: 0.5 });
+
+    // Layer group for markers
+    let markerLayer = L.layerGroup().addTo(map);
+    let allMarkers = [];
+    let counts = {};
+
+    // ═══════════════════════════════════════════════════
+    //  NYC OPEN DATA API
+    // ═══════════════════════════════════════════════════
+    const NYC_API = 'https://data.cityofnewyork.us/resource/h9gi-nx95.json';
+
+    const BASE_SELECT = [
+      'latitude', 'longitude', 'crash_date', 'crash_time', 'borough',
+      'on_street_name', 'cross_street_name', 'zip_code',
+      'number_of_persons_injured', 'number_of_persons_killed',
+      'number_of_pedestrians_injured', 'number_of_pedestrians_killed',
+      'number_of_cyclist_injured', 'number_of_cyclist_killed',
+      'number_of_motorist_injured', 'number_of_motorist_killed',
+      'contributing_factor_vehicle_1', 'vehicle_type_code1', 'collision_id'
+    ].join(',');
+
+    async function fetchCrashes(params = {}) {
+      const url = new URL(NYC_API);
+      url.searchParams.set('$limit', params.limit || 5000);
+      url.searchParams.set('$select', BASE_SELECT);
+      if (params.where) url.searchParams.set('$where', params.where);
+      else url.searchParams.set('$where', 'latitude IS NOT NULL');
+      if (params.q) url.searchParams.set('$q', params.q);
+      url.searchParams.set('$order', 'crash_date DESC');
+
+      const res = await fetch(url.toString());
+      if (!res.ok) throw new Error('API error ' + res.status);
+      return res.json();
+    }
+
+    // ═══════════════════════════════════════════════════
+    //  RENDER MARKERS
+    // ═══════════════════════════════════════════════════
+    function renderMarkers(crashes) {
+      markerLayer.clearLayers();
+      allMarkers = [];
+      counts = {};
+      CATEGORIES.forEach(c => counts[c.key] = 0);
+
+      crashes.forEach(crash => {
+        const lat = parseFloat(crash.latitude);
+        const lng = parseFloat(crash.longitude);
+        if (isNaN(lat) || isNaN(lng)) return;
+        if (lat < 40.4 || lat > 40.95) return; // NYC bounds sanity check
+        if (lng < -74.3 || lng > -73.6) return;
+
+        const cat = classifyCrash(crash);
+        counts[cat] = (counts[cat] || 0) + 1;
+        const col = CATEGORY_MAP[cat].color;
+
+        const marker = L.circleMarker([lat, lng], {
+          renderer,
+          radius: 3.5,
+          fillColor: col,
+          color: 'transparent',
+          fillOpacity: 0.82,
+          weight: 0,
+          pane: 'overlayPane',
+        });
+
+        marker.on('click', e => {
+          L.DomEvent.stopPropagation(e);
+          showPopup(crash, lat, lng, col, cat);
+        });
+
+        marker.addTo(markerLayer);
+        allMarkers.push(marker);
+      });
+
+      const total = crashes.length;
+      document.getElementById('total-count').textContent = total.toLocaleString();
+      document.getElementById('stat-showing').textContent =
+        'Showing ' + total.toLocaleString() + ' cases';
+
+      updateLegend();
+    }
+
+    // ═══════════════════════════════════════════════════
+    //  POPUP
+    // ═══════════════════════════════════════════════════
+    function showPopup(c, lat, lng, col, cat) {
+      const street = c.on_street_name || 'Unknown Street';
+      const cross = c.cross_street_name || '—';
+      const date = c.crash_date ? new Date(c.crash_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+      const killed = +c.number_of_persons_killed || 0;
+      const injured = +c.number_of_persons_injured || 0;
+
+      const html = `
+    <div class="popup-title">${street}</div>
+    <span class="popup-badge" style="background:${col}22;color:${col};border:1px solid ${col}55">
+      ${CATEGORY_MAP[cat].label}
+    </span>
+    <div class="popup-row"><span class="popup-key">Cross Street</span><span class="popup-val">${cross}</span></div>
+    <div class="popup-row"><span class="popup-key">Borough</span><span class="popup-val">${c.borough || '—'}</span></div>
+    <div class="popup-row"><span class="popup-key">ZIP</span><span class="popup-val">${c.zip_code || '—'}</span></div>
+    <div class="popup-row"><span class="popup-key">Date</span><span class="popup-val">${date}</span></div>
+    <div class="popup-row"><span class="popup-key">Time</span><span class="popup-val">${c.crash_time || '—'}</span></div>
+    <div class="popup-row"><span class="popup-key">Persons Killed</span><span class="popup-val" style="${killed > 0 ? 'color:#FF3B3B;font-weight:700' : ''}">${killed}</span></div>
+    <div class="popup-row"><span class="popup-key">Persons Injured</span><span class="popup-val" style="${injured > 0 ? 'color:#FF8C00' : ''}">${injured}</span></div>
+    <div class="popup-row"><span class="popup-key">Cause</span><span class="popup-val">${c.contributing_factor_vehicle_1 || '—'}</span></div>
+    <div class="popup-row"><span class="popup-key">Vehicle</span><span class="popup-val">${c.vehicle_type_code1 || '—'}</span></div>
+  `;
+
+      L.popup({ maxWidth: 270, className: 'crash-popup' })
+        .setLatLng([lat, lng])
+        .setContent(html)
+        .openOn(map);
+    }
+
+    // ═══════════════════════════════════════════════════
+    //  CLICK-TO-ZOOM: load crashes in clicked area
+    // ═══════════════════════════════════════════════════
+    let zoomFetchTimeout = null;
+
+    map.on('click', async e => {
+      const currentZoom = map.getZoom();
+      const newZoom = Math.min(currentZoom + 3, 17);
+      map.flyTo(e.latlng, newZoom, { duration: 0.7 });
+    });
+
+    // After zoom/move ends, fetch crashes for visible area
+    map.on('moveend', () => {
+      if (zoomFetchTimeout) clearTimeout(zoomFetchTimeout);
+      zoomFetchTimeout = setTimeout(async () => {
+        const z = map.getZoom();
+        if (z < 13) return; // only fetch area data at zoom 13+
+        const b = map.getBounds();
+        const where = `latitude > ${b.getSouth().toFixed(5)} AND latitude < ${b.getNorth().toFixed(5)} AND longitude > ${b.getWest().toFixed(5)} AND longitude < ${b.getEast().toFixed(5)} AND latitude IS NOT NULL`;
+        try {
+          showLoading('Loading area crashes\u2026');
+          const crashes = await fetchCrashes({ limit: 3000, where });
+          renderMarkers(crashes);
+        } catch (err) {
+          console.warn('Area fetch error:', err);
+        } finally {
+          hideLoading();
+        }
+      }, 500);
+    });
+
+    // ═══════════════════════════════════════════════════
+    //  SEARCH
+    // ═══════════════════════════════════════════════════
+    async function doSearch(term) {
+      term = term.trim().toUpperCase();
+      if (!term) { loadInitial(); return; }
+
+      const boroughs = ['MANHATTAN', 'BROOKLYN', 'QUEENS', 'BRONX', 'STATEN ISLAND'];
+      let where;
+
+      if (boroughs.includes(term)) {
+        where = `borough='${term}' AND latitude IS NOT NULL`;
+      } else if (/^\d{5}$/.test(term)) {
+        where = `zip_code='${term}' AND latitude IS NOT NULL`;
+      } else {
+        where = `(upper(on_street_name) like '%${term}%' OR upper(cross_street_name) like '%${term}%') AND latitude IS NOT NULL`;
+      }
+
+      try {
+        showLoading('Searching\u2026');
+        const crashes = await fetchCrashes({ limit: 3000, where });
+        renderMarkers(crashes);
+        if (crashes.length > 0) {
+          const lats = crashes.filter(c => c.latitude).map(c => +c.latitude);
+          const lngs = crashes.filter(c => c.longitude).map(c => +c.longitude);
+          const bounds = L.latLngBounds(
+            [Math.min(...lats), Math.min(...lngs)],
+            [Math.max(...lats), Math.max(...lngs)]
+          );
+          map.flyToBounds(bounds.pad(0.1), { duration: 1 });
+        }
+      } catch (err) {
+        console.error('Search error:', err);
+      } finally {
+        hideLoading();
+      }
+    }
+
+    document.getElementById('search-btn').addEventListener('click', () => {
+      doSearch(document.getElementById('search-input').value);
+    });
+    document.getElementById('search-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') doSearch(e.target.value);
+    });
+
+    // ═══════════════════════════════════════════════════
+    //  LEGEND
+    // ═══════════════════════════════════════════════════
+    function updateLegend() {
+      const body = document.getElementById('legend-body');
+      const sorted = [...CATEGORIES].sort((a, b) => (counts[b.key] || 0) - (counts[a.key] || 0));
+      body.innerHTML = sorted.map(cat => `
+    <div class="leg-item active" id="leg-${cat.key}" data-key="${cat.key}">
+      <div class="leg-dot" style="background:${cat.color}"></div>
+      <span class="leg-label">${cat.label}</span>
+      <span class="leg-count">${(counts[cat.key] || 0).toLocaleString()}</span>
+    </div>
+  `).join('');
+    }
+
+    document.getElementById('legend-toggle').addEventListener('click', () => {
+      document.getElementById('legend').classList.toggle('collapsed');
+    });
+
+    // ═══════════════════════════════════════════════════
+    //  LOADING HELPERS
+    // ═══════════════════════════════════════════════════
+    function showLoading(msg) {
+      const el = document.getElementById('loading');
+      el.querySelector('.loading-text').textContent = msg || 'Loading\u2026';
+      el.style.display = 'flex';
+    }
+    function hideLoading() {
+      document.getElementById('loading').style.display = 'none';
+    }
+
+    // ═══════════════════════════════════════════════════
+    //  INITIAL LOAD
+    // ═══════════════════════════════════════════════════
+    async function loadInitial() {
+      try {
+        showLoading('Loading crash data\u2026');
+        const crashes = await fetchCrashes({ limit: 5000 });
+        renderMarkers(crashes);
+      } catch (err) {
+        console.error('Initial load error:', err);
+        document.getElementById('stat-showing').textContent = 'Failed to load — check console';
+      } finally {
+        hideLoading();
+      }
+    }
+    loadInitial();
+
+    // ═══════════════════════════════════════════════════
+    //  MOUSE-REACTIVE EFFECTS
+    // ═══════════════════════════════════════════════════
+    const glowEl = document.getElementById('glow');
+    const navbar = document.getElementById('navbar');
+    const mapWrap = document.getElementById('map-wrap');
+    const statsEl = document.getElementById('map-stats');
+
+    let glowVisible = false;
+
+    document.addEventListener('mousemove', e => {
+      const mx = e.clientX, my = e.clientY;
+      const W = window.innerWidth, H = window.innerHeight;
+
+      // ── Cursor glow on map
+      glowEl.style.left = mx + 'px';
+      glowEl.style.top = my + 'px';
+      if (!glowVisible) { glowEl.style.opacity = '1'; glowVisible = true; }
+
+      // ── Navbar subtle shift (parallax)
+      const nx = ((mx / W) - 0.5) * 6;
+      navbar.style.transform = `translateX(${nx}px)`;
+
+      // ── Stats text subtle parallax
+      const sx = ((mx / W) - 0.5) * 10;
+      const sy = ((my / H) - 0.5) * 5;
+      statsEl.style.transform = `translate(${sx}px, ${sy}px)`;
+
+      // ── Map wrapper: subtle 3D tilt (very subtle so interaction works)
+      const tx = ((mx / W) - 0.5) * 2.5;
+      const ty = ((my / H) - 0.5) * 1.5;
+      mapWrap.style.transform = `perspective(1800px) rotateY(${tx}deg) rotateX(${-ty}deg)`;
+    });
+
+    document.addEventListener('mouseleave', () => {
+      glowEl.style.opacity = '0'; glowVisible = false;
+      mapWrap.style.transform = 'none';
+      navbar.style.transform = 'none';
+      statsEl.style.transform = 'none';
+    });
+  </script>
+</body>
+
+</html>
